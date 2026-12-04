@@ -117,6 +117,10 @@ dependencies {
         // из React Native 0.77: без exclude — "Duplicate class
         // com.facebook.hermes.BuildConfig" на checkDebugDuplicateClasses.
         exclude(group: "com.sdkit.jazz", module: "hermes")
+        // С 25.07.1.4 SDK тянет sbercastlib 1.26.4 (трансляция на ТВ), которой
+        // нет ни в одном репозитории. Официальный пример SDK исключает группу
+        // так же.
+        exclude(group: "ru.sberbank.sdakit.sbercast")
     }
     implementation(platform("com.sdkit.jazz:jazz-public-bom:$jazzSdkVersion"))
 

@@ -5,7 +5,7 @@ Sber Jazz SDK — видеовстречи Jazz внутри вашего при
 
 * iOS — **[jazz-ios-sdk](https://github.com/salute-developers/jazz-ios-sdk)**;
 * Android — **[jazz-android-sdk](https://github.com/salute-developers/jazz-android-sdk)**
-  (`com.sdkit.jazz:jazz-public-sdk:25.07.1.3`).
+  (`com.sdkit.jazz:jazz-public-sdk:25.07.1.4`).
 
 JS-часть (обёртка, авторизация, хук) общая для обеих платформ.
 
@@ -411,7 +411,8 @@ await Jazz.initialize({..., screenShareExtensionIdentifier: 'com.example.SberJaz
    сборка лежит в Maven-репозитории Jazz; плагин RN подменяет её на
    `react-android` 0.77.3. Сам репозиторий подключён через `exclusiveContent`
    с точным списком: группы Jazz (`com.sdkit.jazz`, `ru.sberdevices.core`,
-   `ru.sberbank.mobile.qr`, `ru.sberbank.sdakit.sbercast`) и две версии из
+   `ru.sberbank.mobile.qr`, `ru.sberbank.sdakit.sbercast`,
+   `ru.sberbank.sdakit.webrtc-sdk`) и две версии из
    закрытого jcenter (`zoomlayout 1.8.0`, `egloo 0.4.0`). Эти артефакты
    берутся только оттуда, а остальные библиотеки — только из официальных
    репозиториев. Сами встречи идут через JazzNext без RN — в логах

@@ -425,7 +425,7 @@ APK со всеми ABI — ~240 МБ).
 
 ```groovy
 minSdkVersion = 26
-jazzSdkVersion = "25.07.1.3"
+jazzSdkVersion = "25.07.1.4"
 ```
 
 и после `apply plugin: "com.facebook.react.rootproject"`:
@@ -445,6 +445,7 @@ allprojects {
                 includeGroup("ru.sberdevices.core")
                 includeGroup("ru.sberbank.mobile.qr")
                 includeGroup("ru.sberbank.sdakit.sbercast")
+                includeGroup("ru.sberbank.sdakit.webrtc-sdk") // с 25.07.1.4
                 includeVersion("com.otaliastudios", "zoomlayout", "1.8.0")
                 includeVersion("com.otaliastudios.opengl", "egloo", "0.4.0")
             }
@@ -483,6 +484,7 @@ Central (были только в закрытом jcenter) — поэтому �
 ```groovy
 implementation("com.sdkit.jazz:jazz-public-sdk:$jazzSdkVersion") {
     exclude(group: "com.sdkit.jazz", module: "hermes")
+    exclude(group: "ru.sberbank.sdakit.sbercast") // с 25.07.1.4, как в примере SDK
 }
 implementation(platform("com.sdkit.jazz:jazz-public-bom:$jazzSdkVersion"))
 ```
@@ -567,6 +569,7 @@ adb logcat | grep -E "JazzSdk|ReactNativeJS"
 | `Duplicate class com.facebook.hermes.BuildConfig found in modules hermes-25.07…` | подтянулся Hermes из Jazz | A2: `exclude(group: "com.sdkit.jazz", module: "hermes")` |
 | Gradle тянет `com.facebook.react:react-native:0.61.5-jitsi…` из репозитория Jazz | репозиторий подключён без `exclusiveContent` | A2 |
 | `Could not find com.otaliastudios:zoomlayout:1.8.0` / `egloo:0.4.0` | в фильтре нет `includeVersion` для них | A2 |
+| `Could not find ru.sberbank.sdakit.sbercast:sbercastlib:1.26.4` | SDK 25.07.1.4 тянет версию, которой нет ни в одном репозитории | A2: `exclude(group: "ru.sberbank.sdakit.sbercast")` у `jazz-public-sdk` |
 | `Could not find <группа Jazz>:…` после обновления Jazz | новая версия SDK добавила группу | допишите её в `filter { includeGroup(…) }` (A2) |
 | `Could not find com.otaliastudios:zoomlayout:<не 1.8.0>` | вместо `includeVersion` стоит `includeModule` — все версии ищутся только у Jazz | A2: `includeVersion(…, "1.8.0")` |
 | `Нативный модуль 'JazzSdk' недоступен` | не добавлен `JazzSdkPackage()` или не пересобрано приложение | A4; перезапуск Metro не поможет |
