@@ -272,10 +272,15 @@ class JazzSdkModule(reactContext: ReactApplicationContext) :
         val meetingUrl = options.string("meetingUrl")
         val link = meetingUrl?.let { JazzMeetingLink.parse(it) }
         val (host, connection) = when {
-            meetingUrl != null && (link == null || sameHost(link.host, configuredHostUrl)) ->
+            // Ссылку целиком отдаём SDK только для его основного хоста
+            // (salutejazz.ru): остальные хосты он по ссылке не различает.
+            meetingUrl != null && (link == null || (sameHost(link.host, configuredHostUrl) && sameHost(link.host, DEFAULT_HOST_URL))) ->
                 configuredHostUrl to ConferenceConnectionArguments.Url(meetingUrl)
             link != null ->
-                link.host to ConferenceConnectionArguments.RoomCode(roomCode = link.roomId, password = link.password)
+                link.host to ConferenceConnectionArguments.RoomCode(
+                    roomCode = roomCodeOnHost(link.roomId, link.host),
+                    password = link.password,
+                )
             else -> {
                 val roomId = options.string("roomId")
                 if (roomId == null) {
@@ -284,8 +289,11 @@ class JazzSdkModule(reactContext: ReactApplicationContext) :
                 }
                 val roomHost = options.string("roomHost")?.trimEnd('/')
                     ?.let { if (it.contains("://")) it else "https://$it" }
-                (roomHost ?: configuredHostUrl) to
-                    ConferenceConnectionArguments.RoomCode(roomCode = roomId, password = options.string("roomPassword") ?: "")
+                val roomHostUrl = roomHost ?: configuredHostUrl
+                roomHostUrl to ConferenceConnectionArguments.RoomCode(
+                    roomCode = roomCodeOnHost(roomId, roomHostUrl),
+                    password = options.string("roomPassword") ?: "",
+                )
             }
         }
         runConference(promise, "E_JAZZ_JOIN") {
@@ -373,6 +381,20 @@ class JazzSdkModule(reactContext: ReactApplicationContext) :
 
     private fun sameHost(a: String, b: String) =
         Uri.parse(a).host.equals(Uri.parse(b).host, ignoreCase = true)
+
+    /**
+     * Код комнаты с доменом: `sber-abc@ift-test-jazz.sberbank.ru`.
+     *
+     * Хост встречи SDK берёт не из `DomainUrlProvider`, а из кода комнаты
+     * (`ParseRoomCodeStep`, JazzSDK 25.07.1.3): часть после `@`, а без неё —
+     * `jazz.sberbank.ru` для кодов `sber-…` и `salutejazz.ru` для остальных.
+     * Без домена встреча тестового стенда ушла бы на пром.
+     */
+    private fun roomCodeOnHost(roomId: String, hostUrl: String): String {
+        if (roomId.contains('@')) return roomId
+        val domain = Uri.parse(hostUrl).encodedAuthority ?: return roomId
+        return "$roomId@$domain"
+    }
 
     /**
      * Имя участника из `options.userName`. Непустое имя записываем и в
