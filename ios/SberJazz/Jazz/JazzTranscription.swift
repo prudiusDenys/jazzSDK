@@ -91,6 +91,7 @@ final class JazzTranscriptionTap {
     defer { lock.unlock() }
     guard !installed else { return }
     installed = true
+    NSLog("JazzASR: install, JitsiMeetView = \(NSClassFromString("JitsiMeetView") != nil)")  // DEBUG JazzASR
 
     guard
       let viewClass = NSClassFromString("JitsiMeetView"),
@@ -104,6 +105,7 @@ final class JazzTranscriptionTap {
     let original = unsafeBitCast(method_getImplementation(method), to: Setter.self)
     let selector = Self.setDelegateSelector
     let replacement: @convention(block) (AnyObject, AnyObject?) -> Void = { view, delegate in
+      NSLog("JazzASR: JitsiMeetView.setDelegate: \(delegate.map { String(describing: type(of: $0)) } ?? "nil")")  // DEBUG JazzASR
       if let delegate {
         JazzTranscriptionTap.shared.hookDelegateClass(of: delegate)
       }
@@ -127,6 +129,7 @@ final class JazzTranscriptionTap {
       ancestor = class_getSuperclass(current)
     }
     hookedClasses.insert(ObjectIdentifier(cls))
+    NSLog("JazzASR: оборачиваю класс \(NSStringFromClass(cls))")  // DEBUG JazzASR
 
     wrap(cls, "asrResult:") { $0.handleAsrResult($1) }
     wrap(cls, "asrStatusUpdated:") { $0.handleAsrStatus($1) }
@@ -147,12 +150,14 @@ final class JazzTranscriptionTap {
     typealias Callback = @convention(c) (AnyObject, Selector, NSDictionary?) -> Void
 
     let existing = class_getInstanceMethod(cls, selector)
+    NSLog("JazzASR:   \(selectorName) есть в классе: \(existing != nil)")  // DEBUG JazzASR
     let original = existing.map { unsafeBitCast(method_getImplementation($0), to: Callback.self) }
 
     let replacement: @convention(block) (AnyObject, NSDictionary?) -> Void = { receiver, data in
       original?(receiver, selector, data)
       // Copy before hopping queues: the dictionary belongs to JazzCore.
       let payload = (data as? [String: Any]) ?? [:]
+      NSLog("JazzASR: событие \(selectorName) \(payload)")  // DEBUG JazzASR
       DispatchQueue.main.async {
         handler(JazzTranscriptionTap.shared, payload)
       }
