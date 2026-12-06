@@ -21,7 +21,7 @@
 
 | Слой | Файлы | Переносится |
 | --- | --- | --- |
-| Нативный мост в SDK | `ios/SberJazz/Jazz/JazzSdkModule.{swift,m}` | копированием как есть |
+| Нативный мост в SDK | `ios/SberJazz/Jazz/JazzSdkModule.{swift,m}`, `ios/SberJazz/Jazz/JazzTranscription.swift` | копированием как есть |
 | JS-обёртка | `src/jazz/JazzSdk.ts`, `src/jazz/jazzAuth.ts`, `src/jazz/useJazzMeeting.ts` | копированием как есть |
 | Обходы багов окружения | `ios/Podfile`, `ios/SberJazz/Jazz/JazzShadowedClasses.swift`, 4 строки в `AppDelegate` | вставками в существующие файлы |
 | Android | `android/app/src/main/java/com/sberjazz/jazz/*.kt`, Gradle, 2 строки в `MainApplication` | см. [раздел Android](#android) |
@@ -70,19 +70,20 @@ export LC_ALL=C.UTF-8
 cp -R ios/SberJazz/Jazz <ваш-проект>/ios/<ВашТаргет>/Jazz
 ```
 
-Внутри три файла:
+Внутри четыре файла:
 
 | Файл | Что делает |
 | --- | --- |
-| `JazzSdkModule.swift` | сам мост: `Jazz.initialize` (авторизация `.jazzToken`), провайдер токена, create / start / join / terminate, разбор ссылок, события фазы конференции |
+| `JazzSdkModule.swift` | сам мост: `Jazz.initialize` (авторизация `.jazzToken`), провайдер токена, create / start / join / terminate, разбор ссылок, события фазы конференции и транскрибации |
 | `JazzSdkModule.m` | регистрация модуля в RN (`RCT_EXTERN_MODULE`) |
 | `JazzShadowedClasses.swift` | обход дубликатов классов из JazzCore (шаг 5) |
+| `JazzTranscription.swift` | перехват транскрибации (ASR) встречи для JS (см. [«Транскрибация»](#транскрибация)) |
 
 Правок внутри файлов не требуется — имя таргета в них не зашито.
 
 **Добавьте файлы в таргет в Xcode**: перетащите папку `Jazz` в навигатор
 проекта, в диалоге отметьте «Copy items if needed» и галочку вашего таргета.
-Проверьте, что все три файла попали в **Build Phases → Compile Sources**.
+Проверьте, что все четыре файла попали в **Build Phases → Compile Sources**.
 Файлы, лежащие на диске, но не добавленные в таргет, — самая частая причина
 «модуль не найден» дальше.
 
@@ -128,8 +129,8 @@ function MeetingButton() {
 }
 ```
 
-Остальные опции хука (`userName`, `hostUrl`, `onError`) — в README, раздел
-«Экран приложения».
+Остальные опции хука (`userName`, `hostUrl`, `onError`, `onTranscription`,
+`onTranscriptionState`) — в README, раздел «Экран приложения».
 
 `getTransportToken` обязателен; если он вернул `''`, хук входит **гостем** —
 подробности и ограничения в README, раздел «Вход гостем».
@@ -365,6 +366,51 @@ joinMeeting('https://salutejazz.ru/<код>?psw=<пароль>');
 
 ---
 
+## Транскрибация
+
+Фразы расшифровки речи и её состояние приходят в JS на обеих платформах —
+отдельно переносить ничего не нужно, всё уже в файлах шагов 1–2 и A3:
+
+* iOS — `Jazz/JazzTranscription.swift` (перехват событий `JitsiMeetView`) и
+  подписка в `JazzSdkModule.swift`;
+* Android — `JazzSdkModule.kt` (`asrController`) и флаг
+  `isAsrControlsEnabled` в `JazzInstaller.kt`;
+* JS — `JazzSdk.ts` и опции `onTranscription` / `onTranscriptionState` хука.
+
+```ts
+const {joinMeeting} = useJazzMeeting({
+  getTransportToken,
+  onTranscription: m => console.log(m.senderName, m.text),
+  onTranscriptionState: s => console.log('ASR', s.isOn),
+});
+```
+
+Проверка: войдите во встречу, где организатор включил расшифровку, — должны
+прийти `ASR true` и фразы с именем говорящего. Отличия платформ (на iOS
+состояние — только `isOn`, включать расшифровку из JS можно только на
+Android, на iOS не покрыты встречи на движке JazzNext) — в README, раздел
+«Транскрибация».
+
+**Если интеграция уже перенесена раньше** (до появления транскрибации на
+iOS), обновите четыре файла:
+
+```bash
+cp ios/SberJazz/Jazz/JazzTranscription.swift ios/SberJazz/Jazz/JazzSdkModule.swift <ваш-проект>/ios/<ВашТаргет>/Jazz/
+```
+
+```bash
+cp src/jazz/JazzSdk.ts src/jazz/useJazzMeeting.ts <ваш-проект>/src/jazz/
+```
+
+`JazzTranscription.swift` — новый файл: добавьте его в таргет в Xcode и
+проверьте, что он в **Compile Sources** (`project.pbxproj` из этого
+репозитория не копируйте). Остальное — `JazzSdkModule.m`, Podfile,
+AppDelegate, `Info.plist`, `jazzAuth.ts`, Android — не меняется. Если ваш
+код читает `JazzTranscriptionStateEvent`, учтите: `canView` и `canManage`
+теперь необязательные (на iOS их нет).
+
+---
+
 ## Если проект отличается
 
 **Проект на новой архитектуре.** Ничего дополнительно делать не нужно — шаг 5
@@ -593,6 +639,7 @@ adb logcat | grep -E "JazzSdk|ReactNativeJS"
 | `ServerTrust evaluation for jazz.sber.ru failed` | старый хост | `hostUrl` по умолчанию теперь `https://salutejazz.ru` — не передавайте `jazz.sber.ru` |
 | `objc: Class RCT… is implemented in both …` в консоли | те самые дубликаты RN внутри JazzCore | **не ошибка**, убрать может только Sber, собрав JazzCore без встроенного RN |
 | `Connection refused` на порт 8097 | React DevTools не запущен | **не ошибка**, штатное поведение dev-сборки RN |
+| На iOS не приходят фразы транскрибации, в UI Jazz они есть | `JazzTranscription.swift` не в Compile Sources, или встреча идёт на движке JazzNext | проверьте Compile Sources; строка `Jazz: … транскрибация в JS работать не будет` в логе значит, что SDK переименовал методы `JitsiMeetView` |
 
 ---
 
@@ -600,7 +647,7 @@ adb logcat | grep -E "JazzSdk|ReactNativeJS"
 
 iOS:
 
-- [ ] Папка `Jazz/` скопирована и **все три файла добавлены в таргет**
+- [ ] Папка `Jazz/` скопирована и **все четыре файла добавлены в таргет**
 - [ ] `JazzSdk.ts`, `jazzAuth.ts` и `useJazzMeeting.ts` скопированы
 - [ ] Ключи разрешений в `Info.plist`
 - [ ] `pod 'JazzSDK'` в Podfile
