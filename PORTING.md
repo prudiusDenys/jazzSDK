@@ -371,7 +371,8 @@ joinMeeting('https://salutejazz.ru/<код>?psw=<пароль>');
 Фразы расшифровки речи и её состояние приходят в JS на обеих платформах —
 отдельно переносить ничего не нужно, всё уже в файлах шагов 1–2 и A3:
 
-* iOS — `Jazz/JazzTranscription.swift` (перехват событий `JitsiMeetView`) и
+* iOS — `Jazz/JazzTranscription.swift` (перехват сообщений
+  `transcription-message` из WebSocket встречи и событий `JitsiMeetView`) и
   подписка в `JazzSdkModule.swift`;
 * Android — `JazzSdkModule.kt` (`asrController`) и флаг
   `isAsrControlsEnabled` в `JazzInstaller.kt`;
@@ -388,7 +389,7 @@ const {joinMeeting} = useJazzMeeting({
 Проверка: войдите во встречу, где организатор включил расшифровку, — должны
 прийти `ASR true` и фразы с именем говорящего. Отличия платформ (на iOS
 состояние — только `isOn`, включать расшифровку из JS можно только на
-Android, на iOS не покрыты встречи на движке JazzNext) — в README, раздел
+Android) — в README, раздел
 «Транскрибация».
 
 **Если интеграция уже перенесена раньше** (до появления транскрибации на
@@ -639,7 +640,7 @@ adb logcat | grep -E "JazzSdk|ReactNativeJS"
 | `ServerTrust evaluation for jazz.sber.ru failed` | старый хост | `hostUrl` по умолчанию теперь `https://salutejazz.ru` — не передавайте `jazz.sber.ru` |
 | `objc: Class RCT… is implemented in both …` в консоли | те самые дубликаты RN внутри JazzCore | **не ошибка**, убрать может только Sber, собрав JazzCore без встроенного RN |
 | `Connection refused` на порт 8097 | React DevTools не запущен | **не ошибка**, штатное поведение dev-сборки RN |
-| На iOS не приходят фразы транскрибации, в UI Jazz они есть | `JazzTranscription.swift` не в Compile Sources, или встреча идёт на движке JazzNext | проверьте Compile Sources; строка `Jazz: … транскрибация в JS работать не будет` в логе значит, что SDK переименовал методы `JitsiMeetView` |
+| На iOS не приходят фразы транскрибации, в UI Jazz они есть | в проекте старая версия `JazzTranscription.swift` или его нет в Compile Sources; либо новая версия SDK поменяла формат | сравните файл с этим репозиторием (в нём должен быть `installSocketTap`) и проверьте Compile Sources; строка `Jazz: … транскрибация … работать не будет` в логе значит, что SDK переименовал перехватываемые методы |
 
 ---
 

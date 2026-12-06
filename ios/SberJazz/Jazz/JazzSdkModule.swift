@@ -168,7 +168,6 @@ final class JazzSdkModule: RCTEventEmitter {
   /// current state right away.
   override func addListener(_ eventName: String!) {
     super.addListener(eventName)
-    NSLog("JazzASR: JS подписался на \(eventName ?? "nil")")  // DEBUG JazzASR
     if eventName == Self.transcriptionStateEvent {
       sendTranscriptionState(isOn: JazzTranscriptionTap.shared.isOn)
     }
@@ -404,6 +403,9 @@ final class JazzSdkModule: RCTEventEmitter {
     phaseCancellable = JazzSession.shared.$jazzConferencePhase
       .receive(on: DispatchQueue.main)
       .sink { [weak self] phase in
+        if case .inactive = phase {
+          JazzTranscriptionTap.shared.conferenceEnded()
+        }
         guard let self, self.hasJsListeners else { return }
         self.sendEvent(withName: Self.phaseEvent, body: Self.serialize(phase: phase))
       }
@@ -568,7 +570,6 @@ final class JazzSdkModule: RCTEventEmitter {
 
 extension JazzSdkModule: JazzTranscriptionSink {
   func transcriptionTap(didReceive message: JazzTranscriptionTap.Message) {
-    NSLog("JazzASR: фраза → JS, hasJsListeners = \(hasJsListeners)")  // DEBUG JazzASR
     guard hasJsListeners else { return }
     sendEvent(withName: Self.transcriptionEvent, body: message.payload)
   }

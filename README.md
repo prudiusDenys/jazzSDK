@@ -374,36 +374,56 @@ textSub?.remove();
 **iOS.** Публичного API для текста расшифровки в iOS SDK нет: он есть только
 в `JazzActiveConferenceState.messages` (`isAsr: true`), а этот объект SDK
 отдаёт лишь в кастомный оверлей встречи, который заменяет стандартную панель
-управления. Поэтому модуль берёт события там же, где их получает сам SDK:
-встреча идёт в `JitsiMeetView` из JazzCore, и тот отдаёт каждое событие
-делегату по публичному протоколу `JitsiMeetViewDelegate`
-(`JazzCore.framework/Headers/JitsiMeetViewDelegate.h`).
-`ios/SberJazz/Jazz/JazzTranscription.swift` подменяет
-`-[JitsiMeetView setDelegate:]` и в классе делегата оборачивает
-`asrResult:`, `asrStatusUpdated:` и события участников: SDK получает их
-как раньше, а модуль — копию.
+управления. Поэтому `ios/SberJazz/Jazz/JazzTranscription.swift` читает копию
+того, что получает сам SDK, из двух мест.
 
-* `asrResult:` → `JazzTranscription`. Jazz присылает только id говорящего,
-  текст и время; имя (`senderName`) модуль берёт из событий участников
-  (`participantJoined:` / `participantUpdated:` / `displayNameChanged:`),
-  `id` фразы генерирует сам (UUID). `timestamp` приводится к миллисекундам.
-* `asrStatusUpdated:` → `JazzTranscriptionStateChanged` с одним полем
-  `isOn`: права `canView` / `canManage` iOS SDK наружу не отдаёт. Текущее
-  состояние приходит сразу после подписки; по `conferenceTerminated:` —
-  `isOn: false`.
+1. **Служебный WebSocket встречи** (`wss://<хост>/connector`). SDK открывает
+   его через `URLSessionWebSocketTask` и получает каждую фразу так:
+
+   ```json
+   {"event": "transcription-message", "roomId": "…", "groupId": "…",
+    "payload": {"message": {"id": "36295", "participantId": "2NoBCdrK",
+      "participantName": "Сизова Елена Вячеславовна",
+      "createdAt": 1796583573, "text": "Раз, 2, 3."}}}
+   ```
+
+   Модуль подменяет
+   `-[NSURLSessionWebSocketTask receiveMessageWithCompletionHandler:]` и
+   оборачивает обработчик: SDK получает каждое сообщение как раньше, а модуль
+   разбирает только те, где есть `"transcription-`. Именно здесь фразы и
+   приходят во встречах, которые проверяли.
+2. **`JitsiMeetView` из JazzCore** — запасной путь. Модуль подменяет
+   `-[JitsiMeetView setDelegate:]` и в классе делегата оборачивает
+   `asrResult:`, `asrStatusUpdated:` и события участников (публичный протокол
+   `JitsiMeetViewDelegate`, `JazzCore.framework/Headers/JitsiMeetViewDelegate.h`).
+   На проверенной встрече Jitsi этих событий не присылал. Если сокет уже
+   прислал фразу, `asrResult:` до конца встречи игнорируется, чтобы фразы не
+   дублировались.
+
+Что приходит в JS:
+
+* `transcription-message` → `JazzTranscription`: `id` фразы с сервера,
+  `senderId` = `participantId`, `senderName` = `participantName`, `timestamp`
+  = `createdAt` (секунды), приведённый к миллисекундам. Из `asrResult:` Jitsi
+  приходят только id говорящего, текст и время: имя модуль берёт из событий
+  участников, `id` генерирует сам (UUID).
+* `JazzTranscriptionStateChanged` — одно поле `isOn`: права `canView` /
+  `canManage` iOS SDK наружу не отдаёт. `isOn: true` — с первой фразой (или
+  по `transcription-started` / `asrStatusUpdated:`), `isOn: false` — по
+  `transcription-stopped` / `asrStatusUpdated:` и когда встреча закончилась
+  (фаза `inactive`). Текущее состояние приходит сразу после подписки.
 * `enableTranscription` / `disableTranscription` на iOS бросают ошибку
   (`Jazz.isTranscriptionControlSupported === false`): включать расшифровку
   можно из меню Jazz или организатором.
-* Только встречи на `JitsiMeetView`. У SDK есть и второй движок (JazzNext,
-  поверх WebSocket) — его встречи через `JitsiMeetView` не идут, и фраз там
-  не будет. Какой движок выберет SDK, решает сервер.
-* Имена селекторов — из JazzSDK 25.3.1020. Если SDK их переименует,
-  модуль напишет в лог `Jazz: … транскрибация в JS работать не будет`, а
-  события просто перестанут приходить.
+* Имена селекторов и формат сообщения — из JazzSDK 25.3.1020. Если SDK их
+  поменяет, фразы просто перестанут приходить; если пропадёт сам метод, модуль
+  напишет в лог `Jazz: … транскрибация … работать не будет`.
 
-Проверено на симуляторе: сборка, запуск, перехват встаёт на делегата SDK
-(`JazzServices.ConferenceStateImpl`) при открытии встречи. Фразы во встрече
-с включённой расшифровкой на iOS ещё не проверялись.
+Формат сообщения снят на живой встрече (стенд `ift.test-jazz.sberbank.ru`,
+вход гостем): перехват получил `transcription-message` с текстом фразы.
+Разбор проверен на локальном WebSocket-сервере с этим сообщением (текстовым и
+бинарным): фраза, имя, время и `isOn` приходят, а SDK по-прежнему получает
+все сообщения.
 
 ## Разрешения
 

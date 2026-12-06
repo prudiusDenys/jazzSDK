@@ -6,34 +6,44 @@
 //
 //  The iOS SDK has no public API for the transcript: its text only reaches
 //  `JazzActiveConferenceState.messages`, which the SDK hands to a custom
-//  meeting overlay — and that overlay replaces Jazz's own controls.
+//  meeting overlay — and that overlay replaces Jazz's own controls. So the
+//  tap reads a copy of what the SDK itself receives, from two places.
 //
-//  Underneath, though, the meeting runs in JazzCore's `JitsiMeetView`, which
-//  passes every meeting event to its delegate through the public
-//  `JitsiMeetViewDelegate` protocol (JazzCore/Headers/JitsiMeetViewDelegate.h):
+//  1. The meeting's service WebSocket (`wss://<host>/connector`). The SDK
+//     opens it with `URLSessionWebSocketTask` and gets every phrase as
 //
-//    asrResult:          {id: speaker's participant id, text, timestamp}
-//    asrStatusUpdated:   {isEnabled}
-//    participantJoined:  {participantId, name, role, isLocal?}
-//    participantUpdated: {id, displayName, ...}
-//    displayNameChanged: {id, displayName}
-//    conferenceTerminated:
+//       {"event": "transcription-message", "roomId": …, "groupId": …,
+//        "payload": {"message": {"id": "36295", "participantId": "2NoBCdrK",
+//          "participantName": "…", "createdAt": 1796583573, "text": "…"}}}
 //
-//  The delegate is an internal SDK class. We swap `-[JitsiMeetView
-//  setDelegate:]`, and the first time the SDK sets a delegate of some class,
-//  wrap those methods in that class: the SDK still gets every event first,
-//  then the tap reads a copy. JitsiMeetView itself checks
-//  `respondsToSelector:` and calls `performSelector:withObject:` (see
-//  `-[ExternalAPI sendEvent:data:scope:]`), so wrapping is invisible to it.
+//     (`createdAt` in seconds). We swap
+//     `-[NSURLSessionWebSocketTask receiveMessageWithCompletionHandler:]` and
+//     wrap its completion handler: the SDK still gets every message, the tap
+//     only looks at text messages that mention `"transcription-`. This is
+//     where transcription arrives in meetings checked so far.
+//
+//  2. JazzCore's `JitsiMeetView`, which passes meeting events to its delegate
+//     through the public `JitsiMeetViewDelegate` protocol
+//     (JazzCore/Headers/JitsiMeetViewDelegate.h):
+//
+//       asrResult:          {id: speaker's participant id, text, timestamp}
+//       asrStatusUpdated:   {isEnabled}
+//       participantJoined:  {participantId, name, role, isLocal?}
+//       participantUpdated: {id, displayName, ...}
+//       displayNameChanged: {id, displayName}
+//       conferenceTerminated:
+//
+//     The delegate is an internal SDK class. We swap `-[JitsiMeetView
+//     setDelegate:]`, and the first time the SDK sets a delegate of some
+//     class, wrap those methods in that class: the SDK still gets every event
+//     first, then the tap reads a copy. Kept for meetings whose ASR goes
+//     through Jitsi; once the socket has delivered a phrase in a meeting,
+//     Jitsi's `asrResult:` is ignored so that no phrase is reported twice.
 //
 //  Everything is looked up by name at run time — the app does not import
 //  JazzCore, whose umbrella header drags in its own copy of React Native.
 //  Checked with JazzSDK 25.3.1020; if a later SDK renames these, the tap
 //  logs a warning and transcription events simply stop arriving.
-//
-//  Only meetings that run on JitsiMeetView are covered. Meetings on the SDK's
-//  newer engine (JazzNext, a WebSocket-based stack) do not go through
-//  JitsiMeetView and produce no transcription events here.
 //
 
 import Foundation
@@ -76,6 +86,10 @@ final class JazzTranscriptionTap {
   /// Participant id → display name, for the speaker's name. Main queue only.
   private var names: [String: String] = [:]
 
+  /// The socket has delivered a phrase in the current meeting, so Jitsi's
+  /// `asrResult:` would only duplicate it. Main queue only.
+  private var socketDelivers = false
+
   private var installed = false
   private var hookedClasses: Set<ObjectIdentifier> = []
   private let lock = NSLock()
@@ -84,21 +98,65 @@ final class JazzTranscriptionTap {
 
   // MARK: - Installation
 
-  /// Swaps `-[JitsiMeetView setDelegate:]`. Idempotent; call before the SDK
-  /// opens a meeting (the module does it in its initializer).
+  /// Installs both taps. Idempotent; call before the SDK opens a meeting
+  /// (the module does it in its initializer).
   func install() {
     lock.lock()
     defer { lock.unlock() }
     guard !installed else { return }
     installed = true
-    installDiagnostics()  // DEBUG JazzASR
-    NSLog("JazzASR: install, JitsiMeetView = \(NSClassFromString("JitsiMeetView") != nil)")  // DEBUG JazzASR
 
+    installSocketTap()
+    installJitsiTap()
+  }
+
+  /// The module calls this when Jazz has no meeting any more: a meeting on
+  /// the socket path sends no `conferenceTerminated:`. Main queue only.
+  func conferenceEnded() {
+    names.removeAll()
+    socketDelivers = false
+    setIsOn(false)
+  }
+
+  private static let receiveSelector = NSSelectorFromString("receiveMessageWithCompletionHandler:")
+
+  private func installSocketTap() {
+    // The concrete task class is private; take it from a task that is never
+    // started.
+    let probe = URLSession.shared.webSocketTask(with: URL(string: "wss://localhost")!)
+    defer { probe.cancel() }
+    guard
+      let taskClass = object_getClass(probe),
+      let method = class_getInstanceMethod(taskClass, Self.receiveSelector)
+    else {
+      NSLog("Jazz: URLSessionWebSocketTask.receiveMessage не найден — транскрибация в JS работать не будет")
+      return
+    }
+
+    typealias Handler = @convention(block) (AnyObject?, NSError?) -> Void
+    typealias Receive = @convention(c) (AnyObject, Selector, Handler) -> Void
+    let original = unsafeBitCast(method_getImplementation(method), to: Receive.self)
+    let selector = Self.receiveSelector
+    let replacement: @convention(block) (AnyObject, @escaping Handler) -> Void = { task, handler in
+      let wrapped: Handler = { message, error in
+        if let message {
+          JazzTranscriptionTap.inspect(socketMessage: message)
+        }
+        handler(message, error)
+      }
+      original(task, selector, wrapped)
+    }
+    method_setImplementation(method, imp_implementationWithBlock(replacement))
+  }
+
+  private static let setDelegateSelector = NSSelectorFromString("setDelegate:")
+
+  private func installJitsiTap() {
     guard
       let viewClass = NSClassFromString("JitsiMeetView"),
       let method = class_getInstanceMethod(viewClass, Self.setDelegateSelector)
     else {
-      NSLog("Jazz: JitsiMeetView.setDelegate: не найден — транскрибация в JS работать не будет")
+      NSLog("Jazz: JitsiMeetView.setDelegate: не найден — транскрибация через Jitsi работать не будет")
       return
     }
 
@@ -106,7 +164,6 @@ final class JazzTranscriptionTap {
     let original = unsafeBitCast(method_getImplementation(method), to: Setter.self)
     let selector = Self.setDelegateSelector
     let replacement: @convention(block) (AnyObject, AnyObject?) -> Void = { view, delegate in
-      NSLog("JazzASR: JitsiMeetView.setDelegate: \(delegate.map { String(describing: type(of: $0)) } ?? "nil")")  // DEBUG JazzASR
       if let delegate {
         JazzTranscriptionTap.shared.hookDelegateClass(of: delegate)
       }
@@ -114,61 +171,6 @@ final class JazzTranscriptionTap {
     }
     method_setImplementation(method, imp_implementationWithBlock(replacement))
   }
-
-  // MARK: - DEBUG JazzASR: диагностика, убрать после отладки
-
-  /// Логирует имена всех событий Jitsi (JS JazzCore → native) и входящие
-  /// сообщения WebSocket, где встречается "transcri" или "asr".
-  private func installDiagnostics() {
-    if let api = NSClassFromString("ExternalAPI"),
-      let m = class_getInstanceMethod(api, NSSelectorFromString("sendEvent:data:scope:"))
-    {
-      typealias Send = @convention(c) (AnyObject, Selector, AnyObject?, AnyObject?, AnyObject?) -> Void
-      let original = unsafeBitCast(method_getImplementation(m), to: Send.self)
-      let sel = NSSelectorFromString("sendEvent:data:scope:")
-      let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?) -> Void = {
-        api, name, data, scope in
-        NSLog("JazzASR: jitsi событие \(name.map { "\($0)" } ?? "nil")")
-        original(api, sel, name, data, scope)
-      }
-      method_setImplementation(m, imp_implementationWithBlock(block))
-      NSLog("JazzASR: диагностика ExternalAPI установлена")
-    } else {
-      NSLog("JazzASR: ExternalAPI.sendEvent:data:scope: не найден")
-    }
-
-    let task = URLSession.shared.webSocketTask(with: URL(string: "wss://jazzasr.invalid")!)
-    let taskClass: AnyClass = object_getClass(task)!
-    let sel = NSSelectorFromString("receiveMessageWithCompletionHandler:")
-    guard let m = class_getInstanceMethod(taskClass, sel) else {
-      NSLog("JazzASR: \(NSStringFromClass(taskClass)).receiveMessage не найден")
-      return
-    }
-    typealias Handler = @convention(block) (AnyObject?, NSError?) -> Void
-    typealias Receive = @convention(c) (AnyObject, Selector, Handler) -> Void
-    let original = unsafeBitCast(method_getImplementation(m), to: Receive.self)
-    var count = 0
-    let block: @convention(block) (AnyObject, @escaping Handler) -> Void = { task, handler in
-      let wrapped: Handler = { message, error in
-        if let message = message as? NSObject {
-          count += 1
-          let text = (message.value(forKey: "string") as? String)
-            ?? (message.value(forKey: "data") as? Data).flatMap { String(data: $0, encoding: .utf8) }
-            ?? ""
-          let lower = text.lowercased()
-          if count <= 3 || lower.contains("transcri") || lower.contains("asr") {
-            NSLog("JazzASR: ws #\(count) \(text.prefix(1500))")
-          }
-        }
-        handler(message, error)
-      }
-      original(task, sel, wrapped)
-    }
-    method_setImplementation(m, imp_implementationWithBlock(block))
-    NSLog("JazzASR: диагностика WebSocket установлена на \(NSStringFromClass(taskClass))")
-  }
-
-  private static let setDelegateSelector = NSSelectorFromString("setDelegate:")
 
   private func hookDelegateClass(of delegate: AnyObject) {
     guard let cls = object_getClass(delegate) else { return }
@@ -183,14 +185,13 @@ final class JazzTranscriptionTap {
       ancestor = class_getSuperclass(current)
     }
     hookedClasses.insert(ObjectIdentifier(cls))
-    NSLog("JazzASR: оборачиваю класс \(NSStringFromClass(cls))")  // DEBUG JazzASR
 
     wrap(cls, "asrResult:") { $0.handleAsrResult($1) }
     wrap(cls, "asrStatusUpdated:") { $0.handleAsrStatus($1) }
     wrap(cls, "participantJoined:") { $0.rememberName($1, idKey: "participantId", nameKey: "name") }
     wrap(cls, "participantUpdated:") { $0.rememberName($1, idKey: "id", nameKey: "displayName") }
     wrap(cls, "displayNameChanged:") { $0.rememberName($1, idKey: "id", nameKey: "displayName") }
-    wrap(cls, "conferenceTerminated:") { tap, _ in tap.handleConferenceTerminated() }
+    wrap(cls, "conferenceTerminated:") { tap, _ in tap.conferenceEnded() }
   }
 
   /// Makes `selector` of `cls` call the existing implementation (own or
@@ -204,14 +205,12 @@ final class JazzTranscriptionTap {
     typealias Callback = @convention(c) (AnyObject, Selector, NSDictionary?) -> Void
 
     let existing = class_getInstanceMethod(cls, selector)
-    NSLog("JazzASR:   \(selectorName) есть в классе: \(existing != nil)")  // DEBUG JazzASR
     let original = existing.map { unsafeBitCast(method_getImplementation($0), to: Callback.self) }
 
     let replacement: @convention(block) (AnyObject, NSDictionary?) -> Void = { receiver, data in
       original?(receiver, selector, data)
       // Copy before hopping queues: the dictionary belongs to JazzCore.
       let payload = (data as? [String: Any]) ?? [:]
-      NSLog("JazzASR: событие \(selectorName) \(payload)")  // DEBUG JazzASR
       DispatchQueue.main.async {
         handler(JazzTranscriptionTap.shared, payload)
       }
@@ -229,18 +228,82 @@ final class JazzTranscriptionTap {
     }
   }
 
+  // MARK: - Socket messages (any queue)
+
+  private static let transcriptionMarker = "\"transcription-"
+  private static let transcriptionMarkerData = Data(transcriptionMarker.utf8)
+
+  /// Picks transcription events out of every message any WebSocket task in
+  /// the app receives, so it bails out cheaply on everything else.
+  private static func inspect(socketMessage: AnyObject) {
+    guard let message = socketMessage as? NSObject else { return }
+
+    let data: Data
+    if let string = message.value(forKey: "string") as? String {
+      guard string.contains(transcriptionMarker) else { return }
+      data = Data(string.utf8)
+    } else if let raw = message.value(forKey: "data") as? Data {
+      guard raw.first == UInt8(ascii: "{"), raw.range(of: transcriptionMarkerData) != nil else {
+        return
+      }
+      data = raw
+    } else {
+      return
+    }
+
+    guard
+      let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+      let event = json["event"] as? String
+    else { return }
+    let payload = json["payload"] as? [String: Any] ?? [:]
+
+    DispatchQueue.main.async {
+      JazzTranscriptionTap.shared.handleSocketEvent(event, payload: payload)
+    }
+  }
+
   // MARK: - Events (main queue)
 
+  private func handleSocketEvent(_ event: String, payload: [String: Any]) {
+    switch event {
+    case "transcription-message":
+      guard
+        let message = payload["message"] as? [String: Any],
+        let text = Self.string(message["text"]), !text.isEmpty
+      else { return }
+      socketDelivers = true
+      let senderId = Self.string(message["participantId"]) ?? ""
+      let senderName = Self.string(message["participantName"]).flatMap { $0.isEmpty ? nil : $0 }
+      deliver(Message(
+        id: Self.string(message["id"]) ?? UUID().uuidString,
+        text: text,
+        timestamp: Self.milliseconds(message["createdAt"]),
+        senderId: senderId,
+        senderName: senderName ?? name(of: senderId)
+      ))
+    case "transcription-started":
+      setIsOn(true)
+    case "transcription-stopped":
+      setIsOn(false)
+    default:
+      break
+    }
+  }
+
   private func handleAsrResult(_ data: [String: Any]) {
+    guard !socketDelivers else { return }
     guard let text = Self.string(data["text"]), !text.isEmpty else { return }
     let senderId = Self.string(data["id"]) ?? ""
-    let message = Message(
+    deliver(Message(
       id: UUID().uuidString,
       text: text,
       timestamp: Self.milliseconds(data["timestamp"]),
       senderId: senderId,
       senderName: name(of: senderId)
-    )
+    ))
+  }
+
+  private func deliver(_ message: Message) {
     // A phrase means transcription is on, even if its status was missed.
     setIsOn(true)
     sink?.transcriptionTap(didReceive: message)
@@ -249,11 +312,6 @@ final class JazzTranscriptionTap {
   private func handleAsrStatus(_ data: [String: Any]) {
     guard let isEnabled = Self.bool(data["isEnabled"]) else { return }
     setIsOn(isEnabled)
-  }
-
-  private func handleConferenceTerminated() {
-    names.removeAll()
-    setIsOn(false)
   }
 
   private func setIsOn(_ value: Bool) {
