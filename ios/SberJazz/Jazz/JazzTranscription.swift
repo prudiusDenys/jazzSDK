@@ -91,6 +91,7 @@ final class JazzTranscriptionTap {
     defer { lock.unlock() }
     guard !installed else { return }
     installed = true
+    installDiagnostics()  // DEBUG JazzASR
     NSLog("JazzASR: install, JitsiMeetView = \(NSClassFromString("JitsiMeetView") != nil)")  // DEBUG JazzASR
 
     guard
@@ -112,6 +113,59 @@ final class JazzTranscriptionTap {
       original(view, selector, delegate)
     }
     method_setImplementation(method, imp_implementationWithBlock(replacement))
+  }
+
+  // MARK: - DEBUG JazzASR: диагностика, убрать после отладки
+
+  /// Логирует имена всех событий Jitsi (JS JazzCore → native) и входящие
+  /// сообщения WebSocket, где встречается "transcri" или "asr".
+  private func installDiagnostics() {
+    if let api = NSClassFromString("ExternalAPI"),
+      let m = class_getInstanceMethod(api, NSSelectorFromString("sendEvent:data:scope:"))
+    {
+      typealias Send = @convention(c) (AnyObject, Selector, AnyObject?, AnyObject?, AnyObject?) -> Void
+      let original = unsafeBitCast(method_getImplementation(m), to: Send.self)
+      let sel = NSSelectorFromString("sendEvent:data:scope:")
+      let block: @convention(block) (AnyObject, AnyObject?, AnyObject?, AnyObject?) -> Void = {
+        api, name, data, scope in
+        NSLog("JazzASR: jitsi событие \(name.map { "\($0)" } ?? "nil")")
+        original(api, sel, name, data, scope)
+      }
+      method_setImplementation(m, imp_implementationWithBlock(block))
+      NSLog("JazzASR: диагностика ExternalAPI установлена")
+    } else {
+      NSLog("JazzASR: ExternalAPI.sendEvent:data:scope: не найден")
+    }
+
+    let task = URLSession.shared.webSocketTask(with: URL(string: "wss://jazzasr.invalid")!)
+    let taskClass: AnyClass = object_getClass(task)!
+    let sel = NSSelectorFromString("receiveMessageWithCompletionHandler:")
+    guard let m = class_getInstanceMethod(taskClass, sel) else {
+      NSLog("JazzASR: \(NSStringFromClass(taskClass)).receiveMessage не найден")
+      return
+    }
+    typealias Handler = @convention(block) (AnyObject?, NSError?) -> Void
+    typealias Receive = @convention(c) (AnyObject, Selector, Handler) -> Void
+    let original = unsafeBitCast(method_getImplementation(m), to: Receive.self)
+    var count = 0
+    let block: @convention(block) (AnyObject, @escaping Handler) -> Void = { task, handler in
+      let wrapped: Handler = { message, error in
+        if let message = message as? NSObject {
+          count += 1
+          let text = (message.value(forKey: "string") as? String)
+            ?? (message.value(forKey: "data") as? Data).flatMap { String(data: $0, encoding: .utf8) }
+            ?? ""
+          let lower = text.lowercased()
+          if count <= 3 || lower.contains("transcri") || lower.contains("asr") {
+            NSLog("JazzASR: ws #\(count) \(text.prefix(1500))")
+          }
+        }
+        handler(message, error)
+      }
+      original(task, sel, wrapped)
+    }
+    method_setImplementation(m, imp_implementationWithBlock(block))
+    NSLog("JazzASR: диагностика WebSocket установлена на \(NSStringFromClass(taskClass))")
   }
 
   private static let setDelegateSelector = NSSelectorFromString("setDelegate:")
