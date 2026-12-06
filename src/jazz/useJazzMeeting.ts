@@ -36,11 +36,15 @@ export type UseJazzMeetingOptions = {
   /** Обработка ошибок. По умолчанию — Alert с текстом ошибки. */
   onError?: (error: Error, stage: JazzMeetingErrorStage) => void;
   /**
-   * Только Android. Фраза транскрибации (расшифровки речи) во встрече.
-   * Приходит, пока организатор держит расшифровку включённой.
+   * Фраза транскрибации (расшифровки речи) во встрече. Приходит, пока
+   * организатор держит расшифровку включённой. iOS — см. README,
+   * «Транскрибация».
    */
   onTranscription?: (event: JazzTranscriptionEvent) => void;
-  /** Только Android. Состояние транскрибации: включена ли, что разрешено. */
+  /**
+   * Состояние транскрибации: включена ли (`isOn`), на Android — ещё и что
+   * разрешено (`canView` / `canManage`).
+   */
   onTranscriptionState?: (event: JazzTranscriptionStateEvent) => void;
 };
 
@@ -108,8 +112,9 @@ export function useJazzMeeting(
   // об ошибке токена один раз на нажатие, а не Alert на каждый запрос.
   const tokenErrorReportedRef = useRef(false);
 
-  // Транскрибация: подписываемся один раз при монтировании. SDK установлен
-  // ещё в MainApplication.onCreate, поэтому initialize ждать не нужно.
+  // Транскрибация: подписываемся один раз при монтировании. initialize ждать
+  // не нужно: на Android SDK установлен ещё в MainApplication.onCreate, на
+  // iOS перехват ставит сам нативный модуль при создании.
   useEffect(() => {
     const stateSub = Jazz.addTranscriptionStateListener(state => {
       optionsRef.current.onTranscriptionState?.(state);

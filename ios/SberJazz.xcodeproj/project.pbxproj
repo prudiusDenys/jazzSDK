@@ -10,6 +10,7 @@
 		00AD990FEFD5EBCBF71A69EE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		674CCE9017BEA1E0885BE7B9 /* JazzShadowedClasses.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9B9573A9A47EA55DAD9D2A /* JazzShadowedClasses.swift */; };
+		1BD33977CFB7ED7E427F856F /* JazzTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82FAFEFC4F42A2CB6646D4E9 /* JazzTranscription.swift */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
 		ED69B5B5DAA7DBD960FE42B5 /* JazzSdkModule.m in Sources */ = {isa = PBXBuildFile; fileRef = ECFDC9C8081A981B3D962502 /* JazzSdkModule.m */; };
@@ -30,6 +31,7 @@
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = SberJazz/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		C429A440FE4B885BB5322E4E /* libPods-SberJazz.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-SberJazz.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DA9B9573A9A47EA55DAD9D2A /* JazzShadowedClasses.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = JazzShadowedClasses.swift; sourceTree = "<group>"; };
+		82FAFEFC4F42A2CB6646D4E9 /* JazzTranscription.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = JazzTranscription.swift; sourceTree = "<group>"; };
 		ECFDC9C8081A981B3D962502 /* JazzSdkModule.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = JazzSdkModule.m; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
@@ -75,6 +77,7 @@
 				35EBE47D5536C481ABBC978D /* JazzSdkModule.swift */,
 				ECFDC9C8081A981B3D962502 /* JazzSdkModule.m */,
 				DA9B9573A9A47EA55DAD9D2A /* JazzShadowedClasses.swift */,
+				82FAFEFC4F42A2CB6646D4E9 /* JazzTranscription.swift */,
 			);
 			name = Jazz;
 			path = SberJazz/Jazz;
@@ -270,6 +273,7 @@
 				FF43D793632ADD89F911A2F4 /* JazzSdkModule.swift in Sources */,
 				ED69B5B5DAA7DBD960FE42B5 /* JazzSdkModule.m in Sources */,
 				674CCE9017BEA1E0885BE7B9 /* JazzShadowedClasses.swift in Sources */,
+				1BD33977CFB7ED7E427F856F /* JazzTranscription.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

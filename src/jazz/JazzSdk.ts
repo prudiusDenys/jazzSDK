@@ -157,12 +157,15 @@ export type JazzTranscriptionStateEvent = {
    */
   isOn: boolean;
   /**
-   * Право видеть транскрибацию по данным Jazz. Не ориентир: на встрече
-   * jazz.sberbank.ru гость получал фразы при `canView: false`.
+   * Только Android: право видеть транскрибацию по данным Jazz. Не ориентир:
+   * на встрече jazz.sberbank.ru гость получал фразы при `canView: false`.
    */
-  canView: boolean;
-  /** Право включать и выключать транскрибацию (`enableTranscription`). */
-  canManage: boolean;
+  canView?: boolean;
+  /**
+   * Только Android: право включать и выключать транскрибацию
+   * (`enableTranscription`). iOS SDK права встречи наружу не отдаёт.
+   */
+  canManage?: boolean;
 };
 
 // MARK: API
@@ -290,36 +293,46 @@ export function addConferencePhaseListener(
 }
 
 /**
- * Транскрибация (ASR) пробрасывается пока только на Android: в iOS SDK её
- * текст доступен лишь внутри собственного UI встречи (кастомный оверлей).
+ * Фразы и состояние транскрибации (ASR) приходят на iOS и Android.
+ * На iOS — только во встречах на движке Jitsi (см. README, «Транскрибация»).
  */
-export const isTranscriptionSupported =
+export const isTranscriptionSupported = isJazzSupported;
+
+/**
+ * Включать и выключать транскрибацию можно только на Android: в iOS SDK
+ * для этого нет API, кроме собственного меню встречи.
+ */
+export const isTranscriptionControlSupported =
   Platform.OS === 'android' && NativeJazz != null;
 
-function requireTranscription(): NativeJazzSdk {
+function requireTranscriptionControl(): NativeJazzSdk {
   const native = requireNative();
-  if (!isTranscriptionSupported) {
-    throw new Error('Транскрибация Jazz пока поддерживается только на Android');
+  if (!isTranscriptionControlSupported) {
+    throw new Error(
+      'Включать транскрибацию Jazz из JS можно только на Android',
+    );
   }
   return native;
 }
 
 /**
- * Включает транскрибацию в текущей встрече. Нужно право `canManage`
- * (см. `addTranscriptionStateListener`), иначе Jazz запрос проигнорирует.
+ * Только Android. Включает транскрибацию в текущей встрече. Нужно право
+ * `canManage` (см. `addTranscriptionStateListener`), иначе Jazz запрос
+ * проигнорирует.
  */
 export async function enableTranscription(): Promise<boolean> {
-  return requireTranscription().enableTranscription!();
+  return requireTranscriptionControl().enableTranscription!();
 }
 
+/** Только Android. */
 export async function disableTranscription(): Promise<boolean> {
-  return requireTranscription().disableTranscription!();
+  return requireTranscriptionControl().disableTranscription!();
 }
 
 /**
  * Подписка на фразы транскрибации. Приходят, пока транскрибация включена
  * во встрече (`isOn`), — независимо от `canView`. Включает её организатор
- * или участник с правом `canManage`. На iOS возвращает undefined.
+ * или участник с правом `canManage`.
  */
 export function addTranscriptionListener(
   listener: (event: JazzTranscriptionEvent) => void,
@@ -330,7 +343,10 @@ export function addTranscriptionListener(
   return emitter(NativeJazz).addListener('JazzTranscription', listener);
 }
 
-/** Подписка на состояние транскрибации. На iOS возвращает undefined. */
+/**
+ * Подписка на состояние транскрибации. После первой подписки сразу приходит
+ * текущее состояние, дальше — при каждом изменении.
+ */
 export function addTranscriptionStateListener(
   listener: (event: JazzTranscriptionStateEvent) => void,
 ): EmitterSubscription | undefined {
@@ -346,6 +362,7 @@ export function addTranscriptionStateListener(
 export default {
   isJazzSupported,
   isTranscriptionSupported,
+  isTranscriptionControlSupported,
   initialize,
   isInitialized,
   currentHostUrl,

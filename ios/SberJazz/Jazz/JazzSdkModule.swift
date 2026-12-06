@@ -9,7 +9,9 @@
 //  top of the container view controller handed to `Jazz.initialize`. This
 //  module therefore lives entirely on the main queue and exposes the session
 //  API as promises, plus a `JazzConferencePhaseChanged` event mirroring
-//  `JazzSession.shared.jazzConferencePhase`.
+//  `JazzSession.shared.jazzConferencePhase` and the transcription events
+//  `JazzTranscription` / `JazzTranscriptionStateChanged`
+//  (see JazzTranscription.swift).
 //
 //  Architecture: this is a plain bridge module built on `RCTEventEmitter`, so
 //  it works unchanged on the old architecture (Paper + bridge, the project
@@ -123,6 +125,8 @@ final class JazzSdkModule: RCTEventEmitter {
 
   private static let phaseEvent = "JazzConferencePhaseChanged"
   private static let tokenRequestedEvent = "JazzTokenRequested"
+  private static let transcriptionEvent = "JazzTranscription"
+  private static let transcriptionStateEvent = "JazzTranscriptionStateChanged"
 
   /// Jazz keeps the provider passed to the first `Jazz.initialize` for the
   /// whole process, so it must outlive any single module instance.
@@ -146,9 +150,28 @@ final class JazzSdkModule: RCTEventEmitter {
   override init() {
     super.init()
     Self.current = self
+    // Must be in place before Jazz opens a meeting view.
+    JazzTranscriptionTap.shared.install()
+    JazzTranscriptionTap.shared.sink = self
   }
 
-  override func supportedEvents() -> [String] { [Self.phaseEvent, Self.tokenRequestedEvent] }
+  override func supportedEvents() -> [String] {
+    [
+      Self.phaseEvent,
+      Self.tokenRequestedEvent,
+      Self.transcriptionEvent,
+      Self.transcriptionStateEvent,
+    ]
+  }
+
+  /// Like Android's StateFlow, a new transcription state listener gets the
+  /// current state right away.
+  override func addListener(_ eventName: String!) {
+    super.addListener(eventName)
+    if eventName == Self.transcriptionStateEvent {
+      sendTranscriptionState(isOn: JazzTranscriptionTap.shared.isOn)
+    }
+  }
 
   override func startObserving() {
     hasJsListeners = true
@@ -391,6 +414,15 @@ final class JazzSdkModule: RCTEventEmitter {
     super.invalidate()
   }
 
+  // MARK: - Transcription
+
+  /// iOS only knows whether transcription is on: the meeting's ASR
+  /// permissions (`canView` / `canManage` on Android) are not exposed.
+  private func sendTranscriptionState(isOn: Bool) {
+    guard hasJsListeners else { return }
+    sendEvent(withName: Self.transcriptionStateEvent, body: ["isOn": isOn])
+  }
+
   // MARK: - Helpers
 
   private func ensureInitialized(_ reject: RCTPromiseRejectBlock) -> Bool {
@@ -530,5 +562,16 @@ final class JazzSdkModule: RCTEventEmitter {
       controller = presented
     }
     return controller
+  }
+}
+
+extension JazzSdkModule: JazzTranscriptionSink {
+  func transcriptionTap(didReceive message: JazzTranscriptionTap.Message) {
+    guard hasJsListeners else { return }
+    sendEvent(withName: Self.transcriptionEvent, body: message.payload)
+  }
+
+  func transcriptionTap(didChangeIsOn isOn: Bool) {
+    sendTranscriptionState(isOn: isOn)
   }
 }

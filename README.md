@@ -189,8 +189,8 @@ const {joinMeeting, busy} = useJazzMeeting({
 | `userName` | — | имя участника во встрече. Не передано — Jazz подставит имя, введённое в прошлый раз на его экране входа |
 | `hostUrl` | `https://salutejazz.ru` | хост Jazz |
 | `onError(error, stage)` | `Alert` с текстом ошибки | `stage`: `'join'` — не удалось разобрать ссылку / открыть встречу, `'token'` — не получен токен |
-| `onTranscription(event)` | — | только Android: фраза расшифровки речи `{id, text, timestamp, senderId, senderName}` (см. «Транскрибация») |
-| `onTranscriptionState(event)` | — | только Android: `{isOn, canView, canManage}` |
+| `onTranscription(event)` | — | фраза расшифровки речи `{id, text, timestamp, senderId, senderName}` (см. «Транскрибация») |
+| `onTranscriptionState(event)` | — | `{isOn}`; на Android ещё `canView`, `canManage` |
 
 Возвращает `joinMeeting(url)`, `busy` (идёт подключение — повторные нажатия
 игнорируются) и `isSupported` (`false`, если нативный модуль не слинкован).
@@ -341,7 +341,7 @@ sub?.remove();
 * `skipIntermediateScreen` и `screenShareExtensionIdentifier` на Android
   игнорируются.
 
-### Транскрибация (только Android)
+### Транскрибация
 
 Проще всего — через хук: `useJazzMeeting({..., onTranscription, onTranscriptionState})`
 подписывается сам, пока смонтирован компонент. Напрямую:
@@ -352,7 +352,7 @@ const stateSub = Jazz.addTranscriptionStateListener(s => console.log(s));
 // фразы по мере распознавания: {id, text, timestamp, senderId, senderName}
 const textSub = Jazz.addTranscriptionListener(m => console.log(m.senderName, m.text));
 
-await Jazz.enableTranscription();  // нужно canManage
+await Jazz.enableTranscription();  // только Android, нужно canManage
 await Jazz.disableTranscription();
 
 stateSub?.remove();
@@ -371,11 +371,39 @@ textSub?.remove();
 * Кнопку транскрибации в меню Jazz включает флаг `isAsrControlsEnabled` в
   `JazzInstaller.kt`; гостю без `canManage` её не видно (в меню её не было).
 
-На iOS `Jazz.isTranscriptionSupported === false`, подписки возвращают
-`undefined`, `enableTranscription` бросает ошибку: в iOS SDK текст ASR есть
-только в `JazzActiveConferenceState.messages` (`isAsr: true`), а этот объект
-отдаётся лишь в кастомный оверлей встречи (`customRepresentation`), который
-заменяет стандартную панель управления.
+**iOS.** Публичного API для текста расшифровки в iOS SDK нет: он есть только
+в `JazzActiveConferenceState.messages` (`isAsr: true`), а этот объект SDK
+отдаёт лишь в кастомный оверлей встречи, который заменяет стандартную панель
+управления. Поэтому модуль берёт события там же, где их получает сам SDK:
+встреча идёт в `JitsiMeetView` из JazzCore, и тот отдаёт каждое событие
+делегату по публичному протоколу `JitsiMeetViewDelegate`
+(`JazzCore.framework/Headers/JitsiMeetViewDelegate.h`).
+`ios/SberJazz/Jazz/JazzTranscription.swift` подменяет
+`-[JitsiMeetView setDelegate:]` и в классе делегата оборачивает
+`asrResult:`, `asrStatusUpdated:` и события участников: SDK получает их
+как раньше, а модуль — копию.
+
+* `asrResult:` → `JazzTranscription`. Jazz присылает только id говорящего,
+  текст и время; имя (`senderName`) модуль берёт из событий участников
+  (`participantJoined:` / `participantUpdated:` / `displayNameChanged:`),
+  `id` фразы генерирует сам (UUID). `timestamp` приводится к миллисекундам.
+* `asrStatusUpdated:` → `JazzTranscriptionStateChanged` с одним полем
+  `isOn`: права `canView` / `canManage` iOS SDK наружу не отдаёт. Текущее
+  состояние приходит сразу после подписки; по `conferenceTerminated:` —
+  `isOn: false`.
+* `enableTranscription` / `disableTranscription` на iOS бросают ошибку
+  (`Jazz.isTranscriptionControlSupported === false`): включать расшифровку
+  можно из меню Jazz или организатором.
+* Только встречи на `JitsiMeetView`. У SDK есть и второй движок (JazzNext,
+  поверх WebSocket) — его встречи через `JitsiMeetView` не идут, и фраз там
+  не будет. Какой движок выберет SDK, решает сервер.
+* Имена селекторов — из JazzSDK 25.3.1020. Если SDK их переименует,
+  модуль напишет в лог `Jazz: … транскрибация в JS работать не будет`, а
+  события просто перестанут приходить.
+
+Проверено на симуляторе: сборка, запуск, перехват встаёт на делегата SDK
+(`JazzServices.ConferenceStateImpl`) при открытии встречи. Фразы во встрече
+с включённой расшифровкой на iOS ещё не проверялись.
 
 ## Разрешения
 
