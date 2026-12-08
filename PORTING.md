@@ -130,7 +130,12 @@ function MeetingButton() {
 ```
 
 Остальные опции хука (`userName`, `hostUrl`, `onError`, `onTranscription`,
-`onTranscriptionState`) — в README, раздел «Экран приложения».
+`onTranscriptionState`, `onMeetingEnded`) и флаг `inMeeting` — в README,
+раздел «Экран приложения».
+
+Окончание встречи (`onMeetingEnded`, `inMeeting`) сделано целиком в JS —
+для него достаточно скопировать `JazzSdk.ts` и `useJazzMeeting.ts`, нативные
+файлы не меняются.
 
 `getTransportToken` обязателен; если он вернул `''`, хук входит **гостем** —
 подробности и ограничения в README, раздел «Вход гостем».

@@ -4,6 +4,7 @@ import {Alert, Platform} from 'react-native';
 import Jazz, {
   DEFAULT_HOST_URL,
   isJazzSupported,
+  type JazzConferenceEndedEvent,
   type JazzRoom,
   type JazzTranscriptionEvent,
   type JazzTranscriptionStateEvent,
@@ -46,6 +47,13 @@ export type UseJazzMeetingOptions = {
    * разрешено (`canView` / `canManage`).
    */
   onTranscriptionState?: (event: JazzTranscriptionStateEvent) => void;
+  /**
+   * Встреча закончилась: пользователь вышел, встречу завершили для всех или
+   * его удалили. Приходит один раз на встречу; причину Jazz не сообщает.
+   * `wasInConference: false` — Jazz закрылся до входа в саму встречу
+   * (на подключении или в зале ожидания).
+   */
+  onMeetingEnded?: (event: JazzConferenceEndedEvent) => void;
 };
 
 export type UseJazzMeetingResult = {
@@ -57,6 +65,11 @@ export type UseJazzMeetingResult = {
   joinMeeting: (meetingUrl: string) => Promise<void>;
   /** true, пока идёт инициализация / открытие встречи. */
   busy: boolean;
+  /**
+   * true, пока открыт Jazz: подключение, зал ожидания или сама встреча.
+   * Становится false, когда встреча закончилась (см. `onMeetingEnded`).
+   */
+  inMeeting: boolean;
   /** false, когда нативный модуль не слинкован (или платформа не iOS/Android). */
   isSupported: boolean;
 };
@@ -107,6 +120,7 @@ export function useJazzMeeting(
   optionsRef.current = options;
 
   const [busy, setBusy] = useState(false);
+  const [inMeeting, setInMeeting] = useState(false);
   const busyRef = useRef(false);
   // Android SDK запрашивает токен по нескольку раз за один вход — сообщаем
   // об ошибке токена один раз на нажатие, а не Alert на каждый запрос.
@@ -125,6 +139,23 @@ export function useJazzMeeting(
     return () => {
       stateSub?.remove();
       textSub?.remove();
+    };
+  }, []);
+
+  // Начало и конец встречи. Оба события — из одной фазы конференции, так что
+  // inMeeting и onMeetingEnded всегда согласованы.
+  useEffect(() => {
+    const phaseSub = Jazz.addConferencePhaseListener(({phase}) => {
+      if (phase !== 'unknown') {
+        setInMeeting(phase !== 'inactive');
+      }
+    });
+    const endedSub = Jazz.addConferenceEndedListener(event => {
+      optionsRef.current.onMeetingEnded?.(event);
+    });
+    return () => {
+      phaseSub?.remove();
+      endedSub?.remove();
     };
   }, []);
 
@@ -196,5 +227,5 @@ export function useJazzMeeting(
     [getToken, reportError],
   );
 
-  return {joinMeeting, busy, isSupported: isJazzSupported};
+  return {joinMeeting, busy, inMeeting, isSupported: isJazzSupported};
 }

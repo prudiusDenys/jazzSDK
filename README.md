@@ -191,9 +191,11 @@ const {joinMeeting, busy} = useJazzMeeting({
 | `onError(error, stage)` | `Alert` с текстом ошибки | `stage`: `'join'` — не удалось разобрать ссылку / открыть встречу, `'token'` — не получен токен |
 | `onTranscription(event)` | — | фраза расшифровки речи `{id, text, timestamp, senderId, senderName}` (см. «Транскрибация») |
 | `onTranscriptionState(event)` | — | `{isOn}`; на Android ещё `canView`, `canManage` |
+| `onMeetingEnded(event)` | — | встреча закончилась: вышли сами, встречу завершили или удалили из неё. `{wasInConference}`: `false` — Jazz закрыли ещё на подключении или в зале ожидания (см. «Окончание встречи») |
 
 Возвращает `joinMeeting(url)`, `busy` (идёт подключение — повторные нажатия
-игнорируются) и `isSupported` (`false`, если нативный модуль не слинкован).
+игнорируются), `inMeeting` (`true`, пока открыт Jazz: подключение, зал
+ожидания, встреча) и `isSupported` (`false`, если нативный модуль не слинкован).
 Ошибку токена хук показывает один раз за нажатие, даже если SDK запросил токен
 несколько раз (Android делает 6–8 запросов за вход).
 Ссылки на вебинар тоже подходят; ссылки на трансляцию или карточку встречи —
@@ -324,6 +326,10 @@ await Jazz.terminateActiveConference();
 // activeConference | webinarLobby | activeWebinar | waitingStream | activeStream
 const sub = Jazz.addConferencePhaseListener(e => console.log(e.phase));
 sub?.remove();
+
+// встреча закончилась (одно событие на встречу)
+const endSub = Jazz.addConferenceEndedListener(e => console.log(e.wasInConference));
+endSub?.remove();
 ```
 
 Событие фазы приходит из Combine-подписки на
@@ -340,6 +346,18 @@ sub?.remove();
   передаёт SDK код `roomId@хост`.
 * `skipIntermediateScreen` и `screenShareExtensionIdentifier` на Android
   игнорируются.
+
+### Окончание встречи
+
+`addConferenceEndedListener` (в хуке — `onMeetingEnded` и `inMeeting`)
+сделан в JS поверх события фазы, нативный код для него не менялся. Встреча
+началась, когда фаза ушла из `inactive`, и закончилась, когда вернулась в
+`inactive`. Android проходит `TERMINATED` → `IDLE` (оба — `inactive`), но
+событие приходит одно.
+
+Отличить «вышел сам» от «организатор завершил встречу для всех» нельзя:
+Android SDK сообщает только сам факт (`JazzSdkEvent.ConferenceClosed` — тот же
+переход в `TERMINATED`), iOS SDK — `onConferenceLeft` без причины.
 
 ### Транскрибация
 

@@ -137,6 +137,18 @@ export type JazzConferencePhaseEvent =
   | {phase: 'activeStream'; streamId: string}
   | {phase: 'unknown'};
 
+/**
+ * Встреча закончилась: пользователь вышел сам, встречу завершили для всех
+ * или его удалили из неё. Причину ни iOS, ни Android SDK наружу не отдают.
+ */
+export type JazzConferenceEndedEvent = {
+  /**
+   * true — пользователь был в самой встрече (вебинаре, трансляции).
+   * false — Jazz закрылся раньше: на подключении или в зале ожидания.
+   */
+  wasInConference: boolean;
+};
+
 /** Фраза транскрибации (ASR) — приходит по мере распознавания речи. */
 export type JazzTranscriptionEvent = {
   id: string;
@@ -292,6 +304,41 @@ export function addConferencePhaseListener(
   );
 }
 
+const IN_CONFERENCE_PHASES: ReadonlySet<JazzConferencePhaseEvent['phase']> =
+  new Set(['activeConference', 'activeWebinar', 'activeStream']);
+
+/**
+ * Подписка на окончание встречи — одно событие на встречу, на iOS и Android.
+ *
+ * Строится на событии фазы: встреча началась, когда фаза ушла из `inactive`
+ * (подключение, зал ожидания, встреча), и закончилась, когда фаза вернулась
+ * в `inactive`. Android переходит в `inactive` дважды (TERMINATED, затем
+ * IDLE) — событие приходит один раз.
+ */
+export function addConferenceEndedListener(
+  listener: (event: JazzConferenceEndedEvent) => void,
+): EmitterSubscription | undefined {
+  let started = false;
+  let wasInConference = false;
+  return addConferencePhaseListener(({phase}) => {
+    if (phase === 'unknown') {
+      return;
+    }
+    if (phase !== 'inactive') {
+      started = true;
+      wasInConference ||= IN_CONFERENCE_PHASES.has(phase);
+      return;
+    }
+    if (!started) {
+      return;
+    }
+    const event = {wasInConference};
+    started = false;
+    wasInConference = false;
+    listener(event);
+  });
+}
+
 /**
  * Фразы и состояние транскрибации (ASR) приходят на iOS и Android.
  * На iOS — только во встречах на движке Jitsi (см. README, «Транскрибация»).
@@ -372,6 +419,7 @@ export default {
   terminateActiveConference,
   handleUrl,
   addConferencePhaseListener,
+  addConferenceEndedListener,
   enableTranscription,
   disableTranscription,
   addTranscriptionListener,
