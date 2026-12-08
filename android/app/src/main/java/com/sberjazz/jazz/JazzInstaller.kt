@@ -9,6 +9,7 @@ import com.sdkit.jazz.sdk.di.JazzSdk
 import com.sdkit.jazz.sdk.di.installJazzSdk
 import com.sdkit.jazz.sdk.domain.dependencies.JazzCoreLoggingDependencies
 import com.sdkit.jazz.sdk.domain.dependencies.JazzLoggerFactory
+import com.sdkit.jazz.sdk.domain.dependencies.JazzSdkFeatures
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
@@ -17,7 +18,6 @@ import ru.sberdevices.vc.platform.api.di.JazzPlatformDependencies
 import ru.sberdevices.vc.platform.api.domain.DomainUrlProvider
 import ru.sberdevices.vc.platform.api.domain.dependencies.DefaultUserProvider
 import ru.sberdevices.vc.platform.api.domain.dependencies.VideoCallsFeatureFlags
-import ru.sberdevices.vc.platform.api.domain.dependencies.VideoCallsFeatureFlagsDefaults
 import ru.sberdevices.vc.platform.api.domain.JazzTokenProvider
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -34,11 +34,13 @@ internal fun installJazz(application: Application) {
         override val jazzTokenProvider: JazzTokenProvider = RNJazzTokenProvider
         override val defaultUserProvider: DefaultUserProvider = jazzUserProvider
 
-        // По умолчанию в Android SDK кнопки транскрибации (ASR) выключены.
-        override val videoCallsFeatureFlags: VideoCallsFeatureFlags =
-            object : VideoCallsFeatureFlags by VideoCallsFeatureFlagsDefaults() {
-                override val isAsrControlsEnabled: Boolean = true
-            }
+        // Набор функций как у JazzConfig.Simple (официальный пример SDK).
+        // DefaultJazzSdkPlatformDependencies отдаёт VideoCallsFeatureFlagsDefaults,
+        // где всё выключено, в том числе isJazzNextExtendedJoinEnabled: тогда
+        // preConnect сообщает серверу demoRoomBaseSupport=false, и комнаты на
+        // новом движке (ift-test-jazz.sberbank.ru) отвечают 406 — Jazz
+        // показывает «old version of the app». Транскрибация (ASR) тут включена.
+        override val videoCallsFeatureFlags: VideoCallsFeatureFlags = JazzSdkFeatures()
         override val domainUrlProvider: DomainUrlProvider = object : DomainUrlProvider {
             override fun getUrl(): String = JazzSdkModule.hostUrl
         }

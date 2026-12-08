@@ -386,8 +386,9 @@ textSub?.remove();
   не влияет: гость получал фразы при `canView: false` — не фильтруйте по нему.
 * `canManage` нужен только для `enableTranscription` / `disableTranscription`.
   Гостю его обычно не дают — включает организатор.
-* Кнопку транскрибации в меню Jazz включает флаг `isAsrControlsEnabled` в
-  `JazzInstaller.kt`; гостю без `canManage` её не видно (в меню её не было).
+* Кнопку транскрибации в меню Jazz включает флаг `isAsrControlsEnabled` — он
+  входит в `JazzSdkFeatures()` из `JazzInstaller.kt`; гостю без `canManage`
+  её не видно (в меню её не было).
 
 **iOS.** Публичного API для текста расшифровки в iOS SDK нет: он есть только
 в `JazzActiveConferenceState.messages` (`isAsr: true`), а этот объект SDK

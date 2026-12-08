@@ -379,8 +379,8 @@ joinMeeting('https://salutejazz.ru/<код>?psw=<пароль>');
 * iOS — `Jazz/JazzTranscription.swift` (перехват сообщений
   `transcription-message` из WebSocket встречи и событий `JitsiMeetView`) и
   подписка в `JazzSdkModule.swift`;
-* Android — `JazzSdkModule.kt` (`asrController`) и флаг
-  `isAsrControlsEnabled` в `JazzInstaller.kt`;
+* Android — `JazzSdkModule.kt` (`asrController`) и флаги `JazzSdkFeatures()`
+  в `JazzInstaller.kt` (в них `isAsrControlsEnabled = true`);
 * JS — `JazzSdk.ts` и опции `onTranscription` / `onTranscriptionState` хука.
 
 ```ts
@@ -628,6 +628,7 @@ adb logcat | grep -E "JazzSdk|ReactNativeJS"
 | `Jazz SDK не инициализирован` | `joinConference` до `initialize` | используйте `useJazzMeeting` — он инициализирует сам |
 | Первая сборка Gradle идёт десятки минут | JDK x86_64 под Rosetta на Mac с Apple Silicon | поставьте arm64-JDK 17+; `file $(/usr/libexec/java_home)/bin/java` → `arm64` |
 | Без токена Android входит во встречу | в комнате разрешены гости | создавайте комнаты с `isGuestsOn: false` |
+| «You can't connect to a meeting due to an old version of the app» на одном стенде (ift-test), а на проме вход работает | `videoCallsFeatureFlags` = `VideoCallsFeatureFlagsDefaults()` (всё выключено): `preConnect` сообщает серверу `demoRoomBaseSupport=false`, и комната на новом движке отвечает 406 | в `JazzInstaller.kt` — `videoCallsFeatureFlags = JazzSdkFeatures()`, как у `JazzConfig.Simple` |
 
 ---
 
